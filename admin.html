@@ -144,10 +144,25 @@
                     <input type="text" id="new-student-name" placeholder="Nombre completo del alumno" style="flex:1; min-width:200px; padding:8px 12px; border:1px solid #ddd; border-radius:10px; font-family:inherit;">
                     <button onclick="addStudent()" class="btn btn-mini" style="background:var(--p-green); color:white;">Agregar</button>
                 </div>
+                <div id="extra-columns-panel" style="margin-bottom:15px; padding:12px 14px; background:#fff7ed; border:1px solid #fed7aa; border-radius:12px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <span style="font-size:0.85rem; font-weight:700; color:#9a3412;">
+                            <i class="fas fa-columns"></i> Columnas Especiales (ej. Paseo de curso)
+                        </span>
+                        <button type="button" class="btn btn-mini" onclick="toggleExtraColForm()" style="background:var(--p-orange); color:white;">+ Nueva Columna</button>
+                    </div>
+                    <div id="add-extra-col-form" style="display:none; gap:8px; align-items:center; margin-top:10px; flex-wrap:wrap;">
+                        <input type="text" id="extra-col-title" placeholder="Título (ej: Paseo de curso)" style="flex:1; min-width:160px; padding:7px 10px; border:1px solid #fdba74; border-radius:8px; font-family:inherit; font-size:0.82rem;">
+                        <input type="text" id="extra-col-desc" placeholder="Descripción (opcional)" style="flex:1.4; min-width:180px; padding:7px 10px; border:1px solid #fdba74; border-radius:8px; font-family:inherit; font-size:0.82rem;">
+                        <input type="number" id="extra-col-amount" placeholder="Monto $ (ej: 10000)" min="0" style="width:140px; padding:7px 10px; border:1px solid #fdba74; border-radius:8px; font-family:inherit; font-size:0.82rem;">
+                        <button type="button" onclick="addExtraColumn()" class="btn btn-mini" style="background:var(--p-green); color:white;">Guardar</button>
+                    </div>
+                    <div id="extra-columns-admin-list" style="display:flex; flex-direction:column; gap:6px; margin-top:10px;"></div>
+                </div>
                 <div class="table-responsive" style="margin-top: 15px; overflow-x: auto;">
                     <table id="students-table" style="width: 100%; font-size: 0.82rem;">
                         <thead>
-                            <tr>
+                            <tr id="admin-students-thead-row">
                                 <th style="white-space:nowrap;">Alumno</th>
                                 <th class="th-curso" style="text-align:center;">May</th>
                                 <th class="th-curso" style="text-align:center;">Jun</th>

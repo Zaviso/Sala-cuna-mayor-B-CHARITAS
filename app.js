@@ -109,6 +109,10 @@ let state = {
     balance: 0,
     paymentHistory: [],
     cursoHistory: {},
+    paseoHistory: {},
+    extraColumns: [],
+    extraColumnsInitialized: false,
+    extraPayments: {},
     montos: { curso: 1092, mensual: 1092 }
 };
 
@@ -152,6 +156,7 @@ db.ref('jardin_state').on('value', (snapshot) => {
         state.participations = parseFirebaseList(state.participations);
         state.relevantInfo = parseFirebaseList(state.relevantInfo);
         state.deletedUsernames = parseFirebaseList(state.deletedUsernames);
+        state.extraColumns = parseFirebaseList(state.extraColumns);
 
         render();
         checkPermissions(); // Verificar qué puede ver el usuario actual
@@ -670,10 +675,111 @@ window.openPreview = (url) => {
     }
 };
 
+const DEFAULT_PASEO_COLUMN = {
+    id: 'paseo',
+    title: 'Paseo de curso',
+    description: 'Cuota paseo de curso',
+    amount: 10000,
+    hidden: false
+};
+
+function escapeHtml(str) {
+    return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function getExtraColumns() {
+    if (Array.isArray(state.extraColumns) && state.extraColumns.length > 0) {
+        return state.extraColumns;
+    }
+    if (!state.extraColumnsInitialized) {
+        return [DEFAULT_PASEO_COLUMN];
+    }
+    return [];
+}
+
+function getExtraColumnPayments(colId) {
+    const custom = (state.extraPayments || {})[colId];
+    if (custom) return custom;
+    if (colId === 'paseo') return state.paseoHistory || {};
+    return {};
+}
+
+function getExtraColumnStats(col) {
+    const total = state.students.length;
+    const pagos = getExtraColumnPayments(col.id);
+    const paidCount = state.students.filter(s => !!pagos[s.id]).length;
+    const unitAmount = Number(col.amount) || 0;
+    return { paidCount, total, amount: paidCount * unitAmount };
+}
+
+function renderExtraColumnsAdminList() {
+    const listEl = document.getElementById('extra-columns-admin-list');
+    if (!listEl) return;
+    const cols = getExtraColumns();
+    if (cols.length === 0) {
+        listEl.innerHTML = '<p style="margin:4px 0 0 0; font-size:0.8rem; color:#9a3412; opacity:0.8;">No hay columnas especiales creadas.</p>';
+        return;
+    }
+    listEl.innerHTML = cols.map(col => {
+        const { paidCount, total, amount } = getExtraColumnStats(col);
+        const isHidden = !!col.hidden;
+        const unitAmount = Number(col.amount) || 0;
+        return `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; background:${isHidden ? '#f8fafc' : 'white'}; border:1px solid ${isHidden ? '#cbd5e1' : '#fed7aa'}; border-radius:8px; opacity:${isHidden ? '0.75' : '1'};">
+            <div style="min-width:180px; flex:1;">
+                <div style="font-size:0.84rem; font-weight:700; color:${isHidden ? '#64748b' : '#9a3412'};">
+                    ${escapeHtml(col.title)} ${unitAmount > 0 ? `<span style="font-weight:600; font-size:0.78rem;">($${unitAmount.toLocaleString('es-CL')})</span>` : ''}
+                    ${isHidden ? '<span style="margin-left:6px; font-size:0.7rem; background:#e2e8f0; color:#475569; padding:2px 6px; border-radius:999px;">Oculta</span>' : ''}
+                </div>
+                ${col.description ? `<div style="font-size:0.76rem; color:#64748b;">${escapeHtml(col.description)}</div>` : ''}
+                <div style="font-size:0.76rem; color:#475569; margin-top:2px;">
+                    <strong>${paidCount} de ${total}</strong> niños pagados${unitAmount > 0 ? ` · Recaudado: <strong>$${amount.toLocaleString('es-CL')}</strong>` : ''}
+                </div>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px;">
+                <button type="button" onclick="toggleExtraColumnVisibility('${escapeHtml(col.id)}')"
+                    title="${isHidden ? 'Mostrar columna' : 'Ocultar columna'}"
+                    style="padding:5px 10px; border-radius:8px; border:1px solid #cbd5e1; background:white; color:#334155; cursor:pointer; font-size:0.76rem; font-weight:600;">
+                    <i class="fas ${isHidden ? 'fa-eye' : 'fa-eye-slash'}"></i> ${isHidden ? 'Mostrar' : 'Ocultar'}
+                </button>
+                <button type="button" onclick="deleteExtraColumn('${escapeHtml(col.id)}')"
+                    title="Eliminar columna"
+                    style="padding:5px 8px; border-radius:8px; border:none; background:#fee2e2; color:var(--p-red); cursor:pointer; font-size:0.76rem; font-weight:700;">
+                    <i class="fas fa-trash-alt"></i>
+                </button>
+            </div>
+        </div>`;
+    }).join('');
+}
+
 function renderAdminStudents() {
     const tableBody = document.querySelector('#students-table tbody');
     if (!tableBody) return;
     const activeTab = document.getElementById('admin-tab-curso')?.classList.contains('tab-btn-active') ? 'curso' : 'mensual';
+
+    renderExtraColumnsAdminList();
+
+    const visibleExtraCols = getExtraColumns().filter(c => !c.hidden);
+
+    const theadRow = document.getElementById('admin-students-thead-row');
+    if (theadRow) {
+        theadRow.innerHTML = `
+            <th style="white-space:nowrap;">Alumno</th>
+            ${MESES_CURSO.map(m => `<th class="th-curso" style="text-align:center;">${m}</th>`).join('')}
+            ${visibleExtraCols.map(col => {
+                const unitAmount = Number(col.amount) || 0;
+                const tooltip = [col.title, col.description, unitAmount > 0 ? '$' + unitAmount.toLocaleString('es-CL') : ''].filter(Boolean).join(' — ');
+                return `<th class="th-curso" style="text-align:center; border-left:1px dashed #cbd5e1; color:var(--p-orange); font-size:0.72rem; line-height:1.15; max-width:90px; white-space:normal;" title="${escapeHtml(tooltip)}">${escapeHtml(col.title)}</th>`;
+            }).join('')}
+            ${MESES_MENSUAL.map(m => `<th class="th-mensual" style="text-align:center;">${m}</th>`).join('')}
+        `;
+    }
+
     tableBody.innerHTML = state.students.map(s => {
         const pagosMensual = (state.monthlyHistory || {})[s.id] || {};
         const pagosCurso = (state.cursoHistory || {})[s.id] || {};
@@ -687,6 +793,21 @@ function renderAdminStudents() {
                     background:${paid ? 'var(--p-green)' : '#eee'};
                     color:${paid ? 'white' : '#aaa'}; transition:all 0.2s;">
                     ${paid ? '✓' : mes[0]}
+                </button>
+            </td>`;
+        }).join('');
+
+        const extraColsBtn = visibleExtraCols.map(col => {
+            const pagosExtra = getExtraColumnPayments(col.id);
+            const paid = !!pagosExtra[s.id];
+            const initial = (col.title || 'E').trim().charAt(0).toUpperCase();
+            return `<td class="col-curso" style="text-align:center; padding:6px 4px; border-left:1px dashed #cbd5e1;">
+                <button onclick="toggleExtraPayment('${escapeHtml(col.id)}', '${s.id}')"
+                    title="${escapeHtml(col.title)}"
+                    style="width:30px; height:30px; border-radius:50%; border:none; cursor:pointer; font-size:0.7rem; font-weight:700;
+                    background:${paid ? 'var(--p-orange)' : '#eee'};
+                    color:${paid ? 'white' : '#aaa'}; transition:all 0.2s;">
+                    ${paid ? '✓' : escapeHtml(initial)}
                 </button>
             </td>`;
         }).join('');
@@ -714,6 +835,7 @@ function renderAdminStudents() {
                 </div>
             </td>
             ${mesesCursoBtn}
+            ${extraColsBtn}
             ${mesesMensualBtn}
         </tr>`;
     }).join('');
@@ -743,6 +865,8 @@ window.adminSwitchTab = (tab) => {
     document.querySelectorAll('.col-mensual').forEach(el => el.style.display = isCurso ? 'none' : '');
     document.querySelectorAll('.th-curso').forEach(el => el.style.display = isCurso ? '' : 'none');
     document.querySelectorAll('.th-mensual').forEach(el => el.style.display = isCurso ? 'none' : '');
+    const extraPanel = document.getElementById('extra-columns-panel');
+    if (extraPanel) extraPanel.style.display = isCurso ? 'block' : 'none';
 };
 
 window.addStudent = () => {
@@ -762,6 +886,7 @@ window.removeStudent = (id) => {
     if (sIdx !== -1) {
         fbRemove('students/' + sIdx);
         if (state.monthlyHistory) fbRemove('monthlyHistory/' + id);
+        if (state.paseoHistory) fbRemove('paseoHistory/' + id);
     }
 };
 
@@ -777,6 +902,61 @@ window.toggleCursoPayment = (studentId, mes) => {
     if (!state.cursoHistory[studentId]) state.cursoHistory[studentId] = {};
     const current = !!state.cursoHistory[studentId][mes];
     fbSet('cursoHistory/' + studentId + '/' + mes, !current);
+};
+
+window.toggleExtraColForm = () => {
+    const form = document.getElementById('add-extra-col-form');
+    if (!form) return;
+    form.style.display = form.style.display === 'none' ? 'flex' : 'none';
+};
+
+window.addExtraColumn = () => {
+    const titleEl = document.getElementById('extra-col-title');
+    const descEl = document.getElementById('extra-col-desc');
+    const amountEl = document.getElementById('extra-col-amount');
+    const title = titleEl?.value.trim();
+    if (!title) {
+        alert('Ingresa un título para la columna.');
+        return;
+    }
+    const description = descEl?.value.trim() || '';
+    const amount = Number(amountEl?.value) || 0;
+    const cols = [...getExtraColumns()];
+    cols.push({
+        id: 'col_' + Date.now(),
+        title,
+        description,
+        amount,
+        hidden: false
+    });
+    fbSet('extraColumnsInitialized', true);
+    fbSet('extraColumns', cols);
+    if (titleEl) titleEl.value = '';
+    if (descEl) descEl.value = '';
+    if (amountEl) amountEl.value = '';
+    const form = document.getElementById('add-extra-col-form');
+    if (form) form.style.display = 'none';
+};
+
+window.toggleExtraColumnVisibility = (colId) => {
+    const cols = getExtraColumns().map(c => c.id === colId ? { ...c, hidden: !c.hidden } : c);
+    fbSet('extraColumnsInitialized', true);
+    fbSet('extraColumns', cols);
+};
+
+window.deleteExtraColumn = (colId) => {
+    if (!confirm('¿Eliminar esta columna y sus registros de pago?')) return;
+    const cols = getExtraColumns().filter(c => c.id !== colId);
+    fbSet('extraColumnsInitialized', true);
+    fbSet('extraColumns', cols);
+    fbRemove('extraPayments/' + colId);
+    if (colId === 'paseo') fbRemove('paseoHistory');
+};
+
+window.toggleExtraPayment = (colId, studentId) => {
+    const pagos = getExtraColumnPayments(colId);
+    const current = !!pagos[studentId];
+    fbSet('extraPayments/' + colId + '/' + studentId, !current);
 };
 
 function renderDonations() {
@@ -824,6 +1004,45 @@ window.deleteDonation = (id) => {
 function renderHistorialCurso() {
     const tbody = document.getElementById('historial-curso-table');
     if (!tbody) return;
+    const visibleExtraCols = getExtraColumns().filter(c => !c.hidden);
+
+    const summaryEl = document.getElementById('extra-columns-summary-public');
+    if (summaryEl) {
+        if (visibleExtraCols.length === 0) {
+            summaryEl.innerHTML = '';
+            summaryEl.style.display = 'none';
+        } else {
+            summaryEl.style.display = 'flex';
+            summaryEl.innerHTML = visibleExtraCols.map(col => {
+                const { paidCount, total, amount } = getExtraColumnStats(col);
+                const unitAmount = Number(col.amount) || 0;
+                return `
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 14px; background:#fff7ed; border:1px solid #fed7aa; border-radius:10px; font-size:0.84rem; color:#9a3412;">
+                    <div>
+                        <strong><i class="fas fa-star"></i> ${escapeHtml(col.title)}</strong>${unitAmount > 0 ? ` <span>($${unitAmount.toLocaleString('es-CL')})</span>` : ''}
+                        ${col.description ? `<span style="color:#7c2d12; opacity:0.85;"> · ${escapeHtml(col.description)}</span>` : ''}
+                    </div>
+                    <div>
+                        <strong>${paidCount} de ${total}</strong> niños pagados${unitAmount > 0 ? ` · Recaudado: <strong>$${amount.toLocaleString('es-CL')}</strong>` : ''}
+                    </div>
+                </div>`;
+            }).join('');
+        }
+    }
+
+    const theadRow = document.getElementById('historial-curso-thead-row');
+    if (theadRow) {
+        theadRow.innerHTML = `
+            <th style="padding:10px 8px; border-bottom:2px solid #ddd; text-align:left;">Alumno</th>
+            ${MESES_CURSO.map(m => `<th style="padding:10px 4px; border-bottom:2px solid #ddd;">${m}</th>`).join('')}
+            ${visibleExtraCols.map(col => {
+                const unitAmount = Number(col.amount) || 0;
+                const tooltip = [col.title, col.description, unitAmount > 0 ? '$' + unitAmount.toLocaleString('es-CL') : ''].filter(Boolean).join(' — ');
+                return `<th style="padding:10px 4px; border-bottom:2px solid #ddd; border-left:1px dashed #cbd5e1; color:var(--p-orange); font-size:0.72rem; line-height:1.15; max-width:90px; white-space:normal;" title="${escapeHtml(tooltip)}">${escapeHtml(col.title)}</th>`;
+            }).join('')}
+        `;
+    }
+
     tbody.innerHTML = state.students.map(s => {
         const pagos = (state.cursoHistory || {})[s.id] || {};
         return `
@@ -834,6 +1053,17 @@ function renderHistorialCurso() {
                 return `<td style="padding:10px 4px; text-align:center;">
                     <span style="display:inline-block; width:28px; height:28px; border-radius:50%;
                         background:${paid ? 'var(--p-green)' : '#f1f5f9'};
+                        color:${paid ? 'white' : '#aaa'};
+                        font-size:0.7rem; line-height:28px; font-weight:700;">
+                        ${paid ? '✓' : '—'}
+                    </span>
+                </td>`;
+            }).join('')}
+            ${visibleExtraCols.map(col => {
+                const paid = !!getExtraColumnPayments(col.id)[s.id];
+                return `<td style="padding:10px 4px; text-align:center; border-left:1px dashed #cbd5e1;">
+                    <span style="display:inline-block; width:28px; height:28px; border-radius:50%;
+                        background:${paid ? 'var(--p-orange)' : '#f1f5f9'};
                         color:${paid ? 'white' : '#aaa'};
                         font-size:0.7rem; line-height:28px; font-weight:700;">
                         ${paid ? '✓' : '—'}
