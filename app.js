@@ -357,8 +357,12 @@ function renderBalance() {
         totalCurso += Object.values(pagos).filter(Boolean).length * MONTO_CURSO;
     });
 
+    const totalExtra = getExtraColumns()
+        .filter(col => !col.hidden)
+        .reduce((acc, col) => acc + getExtraColumnStats(col).amount, 0);
+
     const totalExpenses = (state.expenses || []).reduce((acc, e) => acc + Number(e.amount), 0);
-    state.balance = SALDO_INICIAL + totalCurso - totalExpenses;
+    state.balance = SALDO_INICIAL + totalCurso + totalExtra - totalExpenses;
 
     const el = document.getElementById('current-balance');
     if (el) el.textContent = `$${state.balance.toLocaleString('es-CL')}`;
